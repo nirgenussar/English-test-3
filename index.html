@@ -940,7 +940,8 @@ function saveBest(id, pct){ if (!(id in BEST) || pct > BEST[id]){ BEST[id] = pct
 let HELP = {};
 try{ HELP = JSON.parse(localStorage.getItem('examHelp2')||'{}') || {}; }catch(_){}
 function saveHelp(){ try{ localStorage.setItem('examHelp2', JSON.stringify(HELP)); }catch(_){} }
-let SES = {tr:[], hear:[], slow:[], ps:[]};          // this round set
+let SES = {tr:[], hear:[], slow:[], ps:[], rt:[], fw:[]};
+const FAST_MS = 3000;   // an answer faster than this counts as quick          // this round set
 const HESITATE_MS = 15000;                            // longer than this before a right answer = hesitation
 function curKey(){
   if (R && R.rounds && R.rounds[R.i]) return R.rounds[R.i].key;
@@ -1115,7 +1116,7 @@ function startScreen(){
 let R = null;   // {act, rounds, i, got, total, misses}
 function run(act, rounds){
   stopReading();
-  SES = {tr:[], hear:[], slow:[], ps:[]};
+  SES = {tr:[], hear:[], slow:[], ps:[], rt:[], fw:[]};
   R = {act, rounds, i:0, got:0, total: rounds.reduce((s,r)=>s+(r.pts||1),0), misses:[]};
   $('ttl').textContent = `${act.icon} ${act.he}`;
   showRound();
@@ -1133,6 +1134,7 @@ function showRound(){
 const footer = () => `<div class="fb" id="fb"></div><div class="foot" id="foot"><button class="btn ghost sm" id="home">→ לתפריט</button><span></span></div>`;
 // record the first try, show feedback; on a right answer move on
 function answer(r, ok, rightText){
+  if (r.first === null && r.t0){ const ms = Date.now() - r.t0; SES.rt.push({ok, ms}); if (ms < FAST_MS && !ok) SES.fw.push(r.key); }
   if (r.first === null){ r.first = ok; if (ok){ R.got += 1;
       const helped = r.help && (r.help.tr || r.help.ps), slow = Date.now() - r.t0 > HESITATE_MS;
       if (slow) logHelp('slow', r.key);
@@ -1377,13 +1379,11 @@ const RENDER = {
 function personHTML(p){ return `<span class="pvsky">${p.sky.e}</span><span class="pvwho">${p.who.e}</span><span class="pvit">${p.top.e}${p.feet.e}</span>`; }
 
 /* ---------- summary + report ---------- */
-function helpLines(){
-  // help data goes into the report as a code the child won't read (base64 of a short JSON)
-  const d = {t: SES.tr, p: SES.ps.length, s: SES.slow, h: SES.hear.length, top: topHelped(6)};
-  if (!d.t.length && !d.p && !d.s.length && !d.h && !d.top.length) return [];
-  let code = '';
-  try{ code = btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/=+$/,''); }catch(_){ return []; }
-  return ['', `#v2-${code}`];
+function reportCode(miss, pct){
+  const d = {v: 2, sc: pct, m: miss.map(short), t: SES.tr.map(short), p: SES.ps.length, s: SES.slow.map(short), h: SES.hear.length, top: topHelped(6),
+    n: SES.rt.length, a: SES.rt.length ? Math.round(SES.rt.reduce((x,y)=>x+y.ms,0)/SES.rt.length/100)/10 : 0,
+    fr: SES.rt.filter(x=>x.ok && x.ms<FAST_MS).length, fw: SES.fw.map(short)};
+  try{ return '#v2-' + btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/=+$/,''); }catch(_){ return ''; }
 }
 function summary(){
   $('bar').style.width = '100%'; $('count').textContent = 'סיום!';
@@ -1391,9 +1391,9 @@ function summary(){
   saveBest(R.act.id, pct);
   const miss = [...new Set(R.misses)];
   const msg = pct>=90 ? `🌟 מצוין ${KID()}! ${G('אתה','את')} ${G('מוכן','מוכנה')} למבחן.` : pct>=75 ? `👏 יפה מאוד, ${KID()}! עוד קצת תרגול וזה יהיה מושלם.` : `💪 כדאי לתרגל שוב, ${KID()}. כל תרגול מקרב אותך!`;
+  const cheer = pct>=90 ? `🌟 ${KID()} ${G('מצליח','מצליחה')} מאוד, ${G('ממשיך','ממשיכה')} ככה בדרך למבחן!` : pct>=75 ? `👏 התקדמות יפה מאוד! עוד קצת תרגול וזה שם.` : `💪 ${KID()} ${G('מתאמן ומשתפר','מתאמנת ומשתפרת')} מסבב לסבב!`;
   const report = [`📝 דוח הכנה למבחן באנגלית – ${KID()}`, `📅 ${new Date().toLocaleDateString('he-IL')}`, `${R.act.icon} ${R.act.he}`,
-    `⭐ ציון: ${pct}% (${R.got} מתוך ${R.total} נכון בניסיון ראשון)`, miss.length ? `לתרגול נוסף: ${miss.join(' · ')}` : 'הכול נכון בניסיון ראשון! 🌟',
-    ...helpLines(), '', 'genulogic ©'].join('\n');
+    `⭐ ${R.got} מתוך ${R.total} נכון בניסיון ראשון (${pct}%)`, cheer, '', reportCode(miss, pct), '', 'genulogic ©'].join('\n');
   const num = PROFILE && intlPhone(PROFILE.phone);
   screen(`<div class="faces">🏆</div>
     <h2 style="font-size:1.4rem">${R.act.icon} ${R.act.he}: ${pct}%</h2>
@@ -1433,7 +1433,7 @@ let story = null;
 function sayStart(){
   const list = shuffled(VOCAB).map(v => ({en: v.en, he: v.he, pic: v.pic}));
   story = {title:'קריאה בקול', lines:list};
-  R = null; results = []; mode = 'prac'; SES = {tr:[], hear:[], slow:[], ps:[]};
+  R = null; results = []; mode = 'prac'; SES = {tr:[], hear:[], slow:[], ps:[], rt:[], fw:[]};
   $('ttl').textContent = '🎤 קריאה בקול';
   if (!micReady && !BLOCKED){
     screen(`<p class="note info" style="margin:auto 0">קודם מאשרים מיקרופון: לוחצים על הכפתור, ובחלון שקופץ בוחרים "אפשר".</p>
