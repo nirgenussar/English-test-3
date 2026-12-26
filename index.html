@@ -1385,23 +1385,31 @@ function reportCode(miss, pct){
     fr: SES.rt.filter(x=>x.ok && x.ms<FAST_MS).length, fw: SES.fw.map(short)};
   try{ return '#v2-' + btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/=+$/,''); }catch(_){ return ''; }
 }
+function cheerMsg(pct){
+  const k = KID();
+  const L = pct===100 ? [`💯 ${k}, אפס טעויות, ${G('אתה תותח','את תותחית')} על 🫵‼️`, `💯 מושלם ${k}, ${G('אתה מלך','את מלכה')} 👑‼️`]
+    : pct>=90 ? [`🏆 כל הכבוד ${k}, ${G('תותח אתה','תותחית את')} 🫵‼️`, `🌟 וואו ${k}, ${G('אתה כוכב אמיתי','את כוכבת אמיתית')} 🫵‼️`, `👑 ${G('מלך','מלכה')} ${k}, ככה עושים את זה 🫵‼️`]
+    : pct>=75 ? [`🔥 כל הכבוד ${k}, ${G('אתה בדרך להיות תותח','את בדרך להיות תותחית')} 🫵❗`, `💪 יפה מאוד ${k}, עוד קצת ${G('ואתה מלך','ואת מלכת')} המבחן 👑`, `⭐ ${k}, ${G('אתה משתפר','את משתפרת')} מסבב לסבב, כל הכבוד 🫵❗`]
+    : [`💪 כל הכבוד שהתאמנת ${k}, כל סבב עושה אותך ${G('חזק','חזקה')} יותר`, `🌱 ${k}, ${G('אתה לומד ומשתפר','את לומדת ומשתפרת')}, וזה מה שחשוב 🫵`, `🚀 יופי של מאמץ ${k}, עוד סבב אחד ${G('ואתה טס','ואת טסה')} קדימה`];
+  return pick(L);
+}
 function summary(){
   $('bar').style.width = '100%'; $('count').textContent = 'סיום!';
   const pct = Math.round(100*R.got/R.total);
   saveBest(R.act.id, pct);
   const miss = [...new Set(R.misses)];
-  const msg = pct>=90 ? `🌟 מצוין ${KID()}! ${G('אתה','את')} ${G('מוכן','מוכנה')} למבחן.` : pct>=75 ? `👏 יפה מאוד, ${KID()}! עוד קצת תרגול וזה יהיה מושלם.` : `💪 כדאי לתרגל שוב, ${KID()}. כל תרגול מקרב אותך!`;
-  const cheer = pct>=90 ? `🌟 ${KID()} ${G('מצליח','מצליחה')} מאוד, ${G('ממשיך','ממשיכה')} ככה בדרך למבחן!` : pct>=75 ? `👏 התקדמות יפה מאוד! עוד קצת תרגול וזה שם.` : `💪 ${KID()} ${G('מתאמן ומשתפר','מתאמנת ומשתפרת')} מסבב לסבב!`;
+  const msg = cheerMsg(pct);
+  const cheer = msg;
   const report = [`📝 דוח הכנה למבחן באנגלית – ${KID()}`, `📅 ${new Date().toLocaleDateString('he-IL')}`, `${R.act.icon} ${R.act.he}`,
     `⭐ ${R.got} מתוך ${R.total} נכון בניסיון ראשון (${pct}%)`, cheer, '', reportCode(miss, pct), '', 'genulogic ©'].join('\n');
   const num = PROFILE && intlPhone(PROFILE.phone);
   screen(`<div class="faces">🏆</div>
     <h2 style="font-size:1.4rem">${R.act.icon} ${R.act.he}: ${pct}%</h2>
     <p class="hint">${R.got} מתוך ${R.total} נכון בניסיון הראשון</p>
-    <p class="msg ${pct>=75?'good':'warm'}">${msg}</p>
-    ${miss.length ? `<p class="prompt">כדאי לתרגל שוב:</p><div class="list">${miss.map(m=>`<div lang="en">${esc(m)}</div>`).join('')}</div>` : ''}
+    <p class="msg good">${msg}</p>
+    ${miss.length ? `<p class="prompt">${G('בוא','בואי')} ניתן עוד חזרה 🤏 לחיזוק 💪💪</p><div class="list">${miss.map(m=>`<div lang="en">${esc(m)}</div>`).join('')}</div>` : ''}
     <a class="btn wa" href="https://wa.me/${num||''}?text=${encodeURIComponent(report)}" target="_blank" rel="noopener">📲 ${num ? 'שליחת דוח להורה' : 'שיתוף הדוח בוואטסאפ'}</a>
-    <button class="btn blue" id="weak">🎯 תרגול של מה שפחות חזק${weakCount() ? ` <small>(${weakCount()})</small>` : ''}</button>
+    <button class="btn blue" id="weak">🎯 עוד חזרה לחיזוק 💪${weakCount() ? ` <small>(${weakCount()})</small>` : ''}</button>
     <div class="row"><button class="btn sm" id="again">🔁 עוד סיבוב</button><button class="btn ghost sm" id="home">לתפריט</button></div>`, 'center');
   $('weak').onclick = startWeak;
   $('home').onclick = startScreen;
