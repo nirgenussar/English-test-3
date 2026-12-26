@@ -250,7 +250,8 @@ main{flex:1;min-height:0;display:flex}
 .gapw{display:inline-block;min-width:3.2em;border-bottom:3px dashed var(--sky);color:var(--sky);text-align:center}
 .gapw.done{border-bottom-style:solid;color:var(--leaf)}
 .opts.one{gap:7px}
-@media (max-height:640px){.opts.one .opt{min-height:40px;padding:5px 8px;font-size:1rem}}
+@media (max-height:640px){.opts.one .opt{min-height:36px;padding:4px 8px;font-size:.98rem}.opts.one{gap:5px}}
+@media (max-height:620px){.opts.one .opt{font-size:.9rem;min-height:32px;line-height:1.2}.chip{min-height:36px;padding:3px 5px;font-size:.95rem}.bank .col{gap:5px}}
 .card.mon{padding:4px;display:flex;align-items:center;justify-content:center}
 .card.mon svg{max-height:clamp(80px,14vh,120px)}
 .sent2.talk{font-size:1.05rem;line-height:1.35}
@@ -934,6 +935,39 @@ try{ BEST = JSON.parse(localStorage.getItem('examBest2')||'{}') || {}; }catch(_)
 function saveBest(id, pct){ if (!(id in BEST) || pct > BEST[id]){ BEST[id] = pct; try{ localStorage.setItem('examBest2', JSON.stringify(BEST)); }catch(_){} } }
 
 
+
+/* ---------- help log: which hints were used, on what, and where he hesitated ---------- */
+let HELP = {};
+try{ HELP = JSON.parse(localStorage.getItem('examHelp2')||'{}') || {}; }catch(_){}
+function saveHelp(){ try{ localStorage.setItem('examHelp2', JSON.stringify(HELP)); }catch(_){} }
+let SES = {tr:[], hear:[], slow:[], ps:[]};          // this round set
+const HESITATE_MS = 15000;                            // longer than this before a right answer = hesitation
+function curKey(){
+  if (R && R.rounds && R.rounds[R.i]) return R.rounds[R.i].key;
+  if (typeof cur !== 'undefined' && cur && cur.item) return cur.item.en;
+  return null;
+}
+function logHelp(kind, key){
+  key = key || curKey(); if (!key) return;
+  const h = HELP[key] = HELP[key] || {tr:0, hear:0, slow:0, ps:0};
+  h[kind] = (h[kind]||0) + 1; h.last = new Date().toISOString().slice(0,10); saveHelp();
+  if (!SES[kind].includes(key)) SES[kind].push(key);
+  if (R && R.rounds && R.rounds[R.i]){ const r = R.rounds[R.i]; r.help = r.help || {}; r.help[kind] = (r.help[kind]||0) + 1; }
+}
+// every hint button is counted the moment it is tapped (before its own handler runs)
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('button'); if (!b) return;
+  if (b.id==='trb' && $('heT') && $('heT').hidden) logHelp('tr');
+  else if (b.id==='tr' && $('he') && $('he').hidden) logHelp('tr');
+  else if (b.id==='psTr' && /תרגום/.test(b.textContent)) logHelp('ps');
+  else if (b.id==='ear' || b.id==='hear' || b.id==='slow') logHelp('hear');
+}, true);
+const short = k => k.length > 38 ? k.slice(0, 36) + '…' : k;
+function topHelped(n){
+  return Object.entries(HELP).map(([k,h]) => [k, (h.tr||0)*2 + (h.ps||0)*2 + (h.slow||0)*2 + (h.hear||0)])
+    .filter(x => x[1] >= 2).sort((a,b) => b[1]-a[1]).slice(0, n).map(x => short(x[0]));
+}
+
 /* ---------- words that need strengthening: about 40% of every round set ---------- */
 let WEAK = null;
 try{ WEAK = JSON.parse(localStorage.getItem('examWeak2')||'null'); }catch(_){}
@@ -943,6 +977,7 @@ const toks = t => String(t||'').toLowerCase().replace(/[^a-z' ]/g,' ').split(/\s
 function weakOf(text){ const tk = toks(text); return Object.keys(WEAK).filter(k => WEAK[k]>0 && (k===text || (!k.includes(' ') && tk.includes(k.toLowerCase())))); }
 const isWeak = text => weakOf(text).length > 0;
 function markMiss(key){ WEAK[key] = Math.min(6, (WEAK[key]||0) + 2); saveWeak(); }
+function markHelped(key){ WEAK[key] = Math.min(6, (WEAK[key]||0) + 1); saveWeak(); }
 function markRight(key){ let ch=false; weakOf(key).forEach(k => { WEAK[k]--; if (WEAK[k]<=0) delete WEAK[k]; ch=true; }); if (ch) saveWeak(); }
 const WEAK_SHARE = .4;
 // take n items, about 40% of them with a word that needs strengthening
@@ -1080,6 +1115,7 @@ function startScreen(){
 let R = null;   // {act, rounds, i, got, total, misses}
 function run(act, rounds){
   stopReading();
+  SES = {tr:[], hear:[], slow:[], ps:[]};
   R = {act, rounds, i:0, got:0, total: rounds.reduce((s,r)=>s+(r.pts||1),0), misses:[]};
   $('ttl').textContent = `${act.icon} ${act.he}`;
   showRound();
@@ -1089,7 +1125,7 @@ function showRound(){
   const r = R.rounds[R.i];
   $('count').textContent = `${R.i+1} מתוך ${R.rounds.length}`;
   $('bar').style.width = (R.i/R.rounds.length*100)+'%';
-  r.first = null;
+  r.first = null; r.t0 = Date.now(); r.help = {};
   RENDER[r.type](r);
   bindTr();
   if ($('home')) $('home').onclick = startScreen;
@@ -1097,7 +1133,11 @@ function showRound(){
 const footer = () => `<div class="fb" id="fb"></div><div class="foot" id="foot"><button class="btn ghost sm" id="home">→ לתפריט</button><span></span></div>`;
 // record the first try, show feedback; on a right answer move on
 function answer(r, ok, rightText){
-  if (r.first === null){ r.first = ok; if (ok){ R.got += 1; markRight(r.key); } else { R.misses.push(r.key); if (!['mon','desc','build'].includes(r.type)) markMiss(r.key); } }
+  if (r.first === null){ r.first = ok; if (ok){ R.got += 1;
+      const helped = r.help && (r.help.tr || r.help.ps), slow = Date.now() - r.t0 > HESITATE_MS;
+      if (slow) logHelp('slow', r.key);
+      if (['mon','desc','build'].includes(r.type)) {}
+      else if (helped || slow) markHelped(r.key); else markRight(r.key); } else { R.misses.push(r.key); if (!['mon','desc','build'].includes(r.type)) markMiss(r.key); } }
   if (ok){
     showHe();
     $('fb').innerHTML = `<p class="msg good">${r.first ? pick([`נכון ${KID()}! 🎉`,`מצוין! ⭐`,`כל הכבוד! 👏`,`בדיוק! 🏆`]) : `נכון! הפעם הצלחת 👍`}${rightText ? `<br><small>${rightText}</small>` : ''}</p>`;
@@ -1337,6 +1377,14 @@ const RENDER = {
 function personHTML(p){ return `<span class="pvsky">${p.sky.e}</span><span class="pvwho">${p.who.e}</span><span class="pvit">${p.top.e}${p.feet.e}</span>`; }
 
 /* ---------- summary + report ---------- */
+function helpLines(){
+  // help data goes into the report as a code the child won't read (base64 of a short JSON)
+  const d = {t: SES.tr, p: SES.ps.length, s: SES.slow, h: SES.hear.length, top: topHelped(6)};
+  if (!d.t.length && !d.p && !d.s.length && !d.h && !d.top.length) return [];
+  let code = '';
+  try{ code = btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/=+$/,''); }catch(_){ return []; }
+  return ['', `#v2-${code}`];
+}
 function summary(){
   $('bar').style.width = '100%'; $('count').textContent = 'סיום!';
   const pct = Math.round(100*R.got/R.total);
@@ -1344,7 +1392,8 @@ function summary(){
   const miss = [...new Set(R.misses)];
   const msg = pct>=90 ? `🌟 מצוין ${KID()}! ${G('אתה','את')} ${G('מוכן','מוכנה')} למבחן.` : pct>=75 ? `👏 יפה מאוד, ${KID()}! עוד קצת תרגול וזה יהיה מושלם.` : `💪 כדאי לתרגל שוב, ${KID()}. כל תרגול מקרב אותך!`;
   const report = [`📝 דוח הכנה למבחן באנגלית – ${KID()}`, `📅 ${new Date().toLocaleDateString('he-IL')}`, `${R.act.icon} ${R.act.he}`,
-    `⭐ ציון: ${pct}% (${R.got} מתוך ${R.total} נכון בניסיון ראשון)`, miss.length ? `לתרגול נוסף: ${miss.join(' · ')}` : 'הכול נכון בניסיון ראשון! 🌟', '', 'genulogic ©'].join('\n');
+    `⭐ ציון: ${pct}% (${R.got} מתוך ${R.total} נכון בניסיון ראשון)`, miss.length ? `לתרגול נוסף: ${miss.join(' · ')}` : 'הכול נכון בניסיון ראשון! 🌟',
+    ...helpLines(), '', 'genulogic ©'].join('\n');
   const num = PROFILE && intlPhone(PROFILE.phone);
   screen(`<div class="faces">🏆</div>
     <h2 style="font-size:1.4rem">${R.act.icon} ${R.act.he}: ${pct}%</h2>
@@ -1384,7 +1433,7 @@ let story = null;
 function sayStart(){
   const list = shuffled(VOCAB).map(v => ({en: v.en, he: v.he, pic: v.pic}));
   story = {title:'קריאה בקול', lines:list};
-  R = null; results = []; mode = 'prac';
+  R = null; results = []; mode = 'prac'; SES = {tr:[], hear:[], slow:[], ps:[]};
   $('ttl').textContent = '🎤 קריאה בקול';
   if (!micReady && !BLOCKED){
     screen(`<p class="note info" style="margin:auto 0">קודם מאשרים מיקרופון: לוחצים על הכפתור, ובחלון שקופץ בוחרים "אפשר".</p>
